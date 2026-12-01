@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../componentes/componentes_treino.dart';
+import '../dados/progresso_treino.dart';
 
 /// Mostra o resumo e os treinos disponíveis.
 class TelaInicio extends StatelessWidget {
@@ -9,6 +10,8 @@ class TelaInicio extends StatelessWidget {
     required this.nome,
     required this.nivel,
     required this.concluidos,
+    this.segundosAtivos = 0,
+    this.caloriasEstimadas,
     required this.totalAtividades,
     required this.aoAbrirTreino,
   });
@@ -16,6 +19,8 @@ class TelaInicio extends StatelessWidget {
   final String nome;
   final String nivel;
   final int concluidos;
+  final int segundosAtivos;
+  final double? caloriasEstimadas;
   final int totalAtividades;
   final ValueChanged<String> aoAbrirTreino;
 
@@ -113,17 +118,21 @@ class TelaInicio extends StatelessWidget {
                         Row(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            const Expanded(
+                            Expanded(
                               child: _Indicador(
                                 icone: Icons.local_fire_department_outlined,
-                                rotulo: 'kcal',
+                                rotulo: 'kcal estimadas',
+                                valor: caloriasEstimadas == null
+                                    ? null
+                                    : formatarCaloriasTreino(caloriasEstimadas),
                               ),
                             ),
                             const SizedBox(width: 8),
-                            const Expanded(
+                            Expanded(
                               child: _Indicador(
                                 icone: Icons.timer_outlined,
-                                rotulo: 'minutos',
+                                rotulo: 'tempo ativo',
+                                valor: formatarTempoTreino(segundosAtivos),
                               ),
                             ),
                             const SizedBox(width: 8),

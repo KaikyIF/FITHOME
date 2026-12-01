@@ -5,8 +5,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api_conta.dart';
 import 'dados/exercicios.dart';
+import 'dados/progresso_treino.dart';
 
 import 'telas/tela_detalhe_exercicio.dart';
+import 'telas/tela_editar_perfil.dart';
 import 'telas/tela_biblioteca_exercicios.dart';
 import 'telas/tela_objetivo.dart';
 import 'telas/tela_saude.dart';
@@ -68,24 +70,15 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
   // O conjunto mantém cada condição de saúde selecionada uma única vez.
   final saude = <String>{};
   bool mostrarSenha = false, aceitouTermos = false;
-  bool editandoNivel = false, editandoObjetivo = false;
-  String escolhaAnterior = '';
   // Controla o indicador de carregamento e impede o envio duplicado do formulário.
   bool enviandoConta = false;
   int? idUsuario;
 
-  // Guarda a opção atual para restaurá-la se a edição for cancelada.
-  void editarEscolha({required bool ehNivel}) {
-    setState(() {
-      editandoNivel = ehNivel;
-      editandoObjetivo = !ehNivel;
-      escolhaAnterior = ehNivel ? nivel : objetivo;
-      pagina = ehNivel ? 2 : 7;
-    });
-  }
-
   // A tela ativa e a aba selecionada são controladas separadamente.
-  int pagina = 0, aba = 0, concluidos = 0;
+  int pagina = 0, aba = 0;
+  ProgressoTreino _progresso = progressoVazio;
+  Future<void> _gravacaoProgresso = Future.value();
+  String _imc = '';
   String nivel = 'Iniciante',
       objetivo = 'Perder Peso',
       selecionado = 'Força em Casa';
@@ -98,7 +91,10 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
   String _exercicioDetalhe = '';
   int _paginaOrigemTreino = 6;
   int _indiceExercicio = 0;
-  int _segundosAtivos = 0;
+  Duration _tempoAtivo = Duration.zero;
+  double? _pesoTreino;
+  double _caloriasAtivas = 0;
+  double? _caloriasResumo;
   int _segundosResumo = 0;
   int _exerciciosConcluidos = 0;
   final marcados = <String>{};
@@ -115,14 +111,23 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
   int get _segundosRestantes =>
       (_duracaoExercicio - _tempoExercicio.elapsed.inSeconds)
           .clamp(0, _duracaoExercicio);
-  // O contador de treinos fica no dispositivo e é separado por conta.
-  Future<void> _salvarProgresso() async {
-    // Captura a conta e o total antes da espera pelo armazenamento local.
+  // Mantém contagem, tempo e calorias no mesmo registro local por conta.
+  void _salvarProgresso() {
     final id = idUsuario;
-    final total = concluidos;
     if (id == null) return;
-    final preferencias = await SharedPreferences.getInstance();
-    await preferencias.setInt('completed_$id', total);
+    final registro = serializarProgresso(_progresso);
+    _gravacaoProgresso = _gravacaoProgresso.then((_) async {
+      try {
+        final preferencias = await SharedPreferences.getInstance();
+        if (await preferencias.setString('progresso_$id', registro)) return;
+      } on Exception {
+        // A próxima gravação inclui os totais mantidos na sessão.
+      }
+      if (mounted && idUsuario == id) {
+        _mostrarMensagem(
+            'Não foi possível salvar o progresso neste dispositivo.');
+      }
+    });
   }
 
   // Limpa os dados da sessão antes de voltar ao login.
@@ -135,7 +140,8 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
       nivel = 'Iniciante';
       objetivo = 'Perder Peso';
       selecionado = 'Força em Casa';
-      concluidos = 0;
+      _progresso = progressoVazio;
+      _imc = '';
       notificacoes = true;
       marcados.clear();
       _selecionadosTreino.clear();
@@ -179,7 +185,9 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
           _exerciciosTreino.where(_selecionadosTreino.contains).toList();
       _indiceExercicio = 0;
       _exerciciosConcluidos = 0;
-      _segundosAtivos = 0;
+      _tempoAtivo = Duration.zero;
+      _caloriasAtivas = 0;
+      _pesoTreino = interpretarNumeroPositivo(peso.text);
       _tempoExercicio.reset();
       pagina = 11;
     });
@@ -208,12 +216,25 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
     if (pagina != 11) return;
     _pararCronometro();
     setState(() {
-      _segundosAtivos += _duracaoExercicio - _segundosRestantes;
+      _registrarIntervalo();
       _exerciciosConcluidos++;
       _tempoExercicio.reset();
       if (_exerciciosConcluidos < _sequencia.length) _indiceExercicio++;
     });
     if (_exerciciosConcluidos == _sequencia.length) _concluirTreino();
+  }
+
+  void _registrarIntervalo() {
+    final limite = Duration(seconds: _duracaoExercicio);
+    final medido = _tempoExercicio.elapsed;
+    final ativo = medido > limite ? limite : medido;
+    _tempoAtivo += ativo;
+    final pesoKg = _pesoTreino;
+    if (pesoKg != null) {
+      final ficha = fichasExercicios[_sequencia[_indiceExercicio]]!;
+      final minutos = ativo.inMicroseconds / Duration.microsecondsPerMinute;
+      _caloriasAtivas += ficha.met * 3.5 * pesoKg / 200 * minutos;
+    }
   }
 
   // Libera o cronômetro e os controladores quando o app sai da árvore.
@@ -251,17 +272,6 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
       ));
   }
 
-  // Ao cancelar uma edição no perfil, recupera a opção anterior.
-  void _finalizarEdicao({bool cancelar = false}) {
-    setState(() {
-      if (cancelar && editandoNivel) nivel = escolhaAnterior;
-      if (cancelar && editandoObjetivo) objetivo = escolhaAnterior;
-      editandoNivel = false;
-      editandoObjetivo = false;
-      pagina = 6;
-    });
-  }
-
   // Só abre o app depois que a API confirmar e devolver a conta.
   Future<void> _enviarConta(String acao, Map<String, Object?> dados) async {
     // Ignora novos toques enquanto a requisição anterior estiver pendente.
@@ -269,6 +279,7 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => enviandoConta = true);
+    final editando = acao == 'atualizar_perfil';
     try {
       final conta = await widget.requisicaoConta(acao, dados);
       final id = conta['id'];
@@ -280,6 +291,7 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
       final idadeConta = conta['idade'];
       final alturaConta = conta['altura'];
       final pesoConta = conta['peso'];
+      final imcConta = conta['imc'];
       // Avaliações anteriores à migração podem ter idade ou medidas nulas.
       if (id is! int ||
           nomeConta is! String ||
@@ -289,16 +301,23 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
           condicoes is! List ||
           (idadeConta != null && idadeConta is! int) ||
           (alturaConta != null && alturaConta is! num) ||
-          (pesoConta != null && pesoConta is! num)) {
+          (pesoConta != null && pesoConta is! num) ||
+          (imcConta != null && imcConta is! num) ||
+          (editando && id != idUsuario)) {
         throw const ErroApi('A API retornou um cadastro incompleto.');
       }
-      // O servidor confirma o perfil, e o dispositivo recupera o contador dessa conta.
-      var concluidosLocais = 0;
-      try {
-        final preferencias = await SharedPreferences.getInstance();
-        concluidosLocais = preferencias.getInt('completed_$id') ?? 0;
-      } on Exception {
-        // O histórico local é independente do acesso à conta.
+      var progressoConta = _progresso;
+      if (!editando) {
+        try {
+          await _gravacaoProgresso;
+          final preferencias = await SharedPreferences.getInstance();
+          progressoConta = lerProgresso(
+            preferencias.getString('progresso_$id'),
+            preferencias.getInt('completed_$id') ?? 0,
+          );
+        } on Exception {
+          progressoConta = progressoVazio;
+        }
       }
       // Uma resposta pode chegar depois que o widget já saiu da tela.
       if (!mounted) return;
@@ -309,6 +328,7 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
         idade.text = idadeConta?.toString() ?? '';
         altura.text = alturaConta?.toString() ?? '';
         peso.text = pesoConta?.toString() ?? '';
+        _imc = imcConta?.toStringAsFixed(2) ?? '';
         nivel = nivelConta;
         objetivo = objetivoConta;
         saude
@@ -319,10 +339,11 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
         confirmarSenha.clear();
         mostrarSenha = false;
         aceitouTermos = false;
-        concluidos = concluidosLocais;
+        _progresso = progressoConta;
         pagina = 6;
-        aba = 0;
+        if (!editando) aba = 0;
       });
+      if (editando) _mostrarMensagem('Perfil atualizado.');
     } on ErroApi catch (erro) {
       if (mounted) _mostrarMensagem(erro.mensagem);
       // Desbloqueia o formulário também quando a API retorna um erro.
@@ -438,10 +459,8 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
         2 => TelaNivel(
             nivel: nivel,
             aoSelecionar: (valor) => setState(() => nivel = valor),
-            aoVoltar: editandoNivel
-                ? () => _finalizarEdicao(cancelar: true)
-                : () => _irPara(1),
-            aoContinuar: editandoNivel ? _finalizarEdicao : () => _irPara(3),
+            aoVoltar: () => _irPara(1),
+            aoContinuar: () => _irPara(3),
           ),
         3 => TelaDadosPessoais(
             nome: nome,
@@ -464,12 +483,10 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
           ),
         _ => TelaObjetivo(
             objetivo: objetivo,
-            editandoObjetivo: editandoObjetivo,
+            editandoObjetivo: false,
             aoSelecionar: (valor) => setState(() => objetivo = valor),
-            aoVoltar: editandoObjetivo
-                ? () => _finalizarEdicao(cancelar: true)
-                : () => _irPara(5),
-            aoContinuar: editandoObjetivo ? _finalizarEdicao : _cadastrar,
+            aoVoltar: () => _irPara(5),
+            aoContinuar: _cadastrar,
           ),
       };
 
@@ -492,7 +509,9 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
         0 => TelaInicio(
             nome: nome.text,
             nivel: nivel,
-            concluidos: concluidos,
+            concluidos: _progresso.concluidos,
+            segundosAtivos: _progresso.segundos,
+            caloriasEstimadas: _progresso.calorias,
             totalAtividades: marcados.length,
             aoAbrirTreino: (valor) => _abrirTreino(
               valor,
@@ -513,15 +532,20 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
               });
             },
           ),
-        2 => TelaProgresso(concluidos: concluidos),
+        2 => TelaProgresso(objetivo: objetivo, progresso: _progresso),
         _ => TelaPerfil(
             nome: nome.text,
+            email: email.text,
+            idade: idade.text,
+            peso: peso.text,
+            altura: altura.text,
+            imc: _imc,
+            saude: saude,
             nivel: nivel,
             objetivo: objetivo,
-            concluidos: concluidos,
+            progresso: _progresso,
             notificacoes: notificacoes,
-            aoEditarObjetivo: () => editarEscolha(ehNivel: false),
-            aoEditarNivel: () => editarEscolha(ehNivel: true),
+            aoEditar: () => _irPara(12),
             aoAlterarNotificacoes: (valor) =>
                 setState(() => notificacoes = valor),
             aoSair: sair,
@@ -550,6 +574,7 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
         10 => TelaTreinoConcluido(
             treino: selecionado,
             segundosAtivos: _segundosResumo,
+            caloriasEstimadas: _caloriasResumo,
             exerciciosConcluidos: _exerciciosConcluidos,
             totalExercicios: _sequencia.length,
             aoVoltarInicio: () => setState(() {
@@ -569,11 +594,40 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
                 ? () => setState(_pararCronometro)
                 : _retomarCronometro,
             aoReiniciar: () => setState(() {
-              _segundosAtivos += _duracaoExercicio - _segundosRestantes;
+              _registrarIntervalo();
               _tempoExercicio.reset();
             }),
             aoConcluirExercicio: _concluirExercicio,
             aoConcluir: _concluirTreino,
+          ),
+        12 => Stack(
+            fit: StackFit.expand,
+            children: [
+              AbsorbPointer(
+                absorbing: enviandoConta,
+                child: TelaEditarPerfil(
+                  dados: {
+                    'nome': nome.text,
+                    'email': email.text,
+                    'idade': idade.text,
+                    'peso': peso.text,
+                    'altura': altura.text,
+                    'nivel': nivel,
+                    'objetivo': objetivo,
+                  },
+                  condicoes: saude,
+                  aoSalvar: (dados) => _enviarConta('atualizar_perfil', {
+                    ...dados,
+                    'email': email.text,
+                  }),
+                ),
+              ),
+              if (enviandoConta)
+                const Align(
+                  alignment: Alignment.topCenter,
+                  child: LinearProgressIndicator(),
+                ),
+            ],
           ),
         _ => _telaAba(),
       };
@@ -581,16 +635,26 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
   void _concluirTreino() {
     if (pagina != 11) return;
     _pararCronometro();
+    final completo = _exerciciosConcluidos == _sequencia.length;
     setState(() {
-      _segundosResumo =
-          _segundosAtivos + _duracaoExercicio - _segundosRestantes;
-      if (_exerciciosConcluidos == _sequencia.length) concluidos++;
+      if (!completo) _registrarIntervalo();
+      _segundosResumo = _tempoAtivo.inSeconds;
+      _caloriasResumo =
+          _pesoTreino != null && _segundosResumo > 0 ? _caloriasAtivas : null;
+      _progresso = (
+        concluidos: _progresso.concluidos + (completo ? 1 : 0),
+        segundos: _progresso.segundos + _segundosResumo,
+        calorias: _caloriasResumo == null
+            ? _progresso.calorias
+            : (_progresso.calorias ?? 0) + _caloriasResumo!,
+      );
       pagina = 10;
     });
-    if (_exerciciosConcluidos == _sequencia.length) _salvarProgresso();
+    if (completo || _segundosResumo > 0) _salvarProgresso();
   }
 
   void _voltarTreino() {
+    if (enviandoConta) return;
     FocusManager.instance.primaryFocus?.unfocus();
     _pararCronometro();
     setState(() {

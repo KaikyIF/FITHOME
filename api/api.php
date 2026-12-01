@@ -34,6 +34,8 @@ const OBJETIVOS = [
     'Ganhar Massa' => 'hipertrofia',
     'Melhorar Saúde' => 'saude',
     'Ganhar Flexibilidade' => 'flexibilidade',
+    'Ganhar Resistência' => 'condicionamento',
+    'Outro' => 'outro',
 ];
 
 // Níveis de experiência.
@@ -160,11 +162,6 @@ function buscarConta(PDO $banco, int $id): array
         responder(404, ['erro' => 'Usuário não encontrado.']);
     }
 
-    $objetivos = OBJETIVOS + [
-        'Ganhar Resistência' => 'condicionamento',
-        'Outro' => 'outro',
-    ];
-
     return [
         'id' => (int) $linha['id'],
         'nome' => $linha['nome_completo'] ?? '',
@@ -179,7 +176,7 @@ function buscarConta(PDO $banco, int $id): array
             ? null : (float) $linha['imc'],
         'objetivo' => array_search(
             $linha['objetivo'],
-            $objetivos,
+            OBJETIVOS,
             true
         ) ?: 'Perder Peso',
         'nivel' => array_search(
@@ -198,13 +195,8 @@ function buscarConta(PDO $banco, int $id): array
     ];
 }
 
-// Cadastro de novos usuários.
-function cadastrar(
-    PDO $banco,
-    array $entrada,
-    string $email,
-    string $senha
-): never {
+function validarPerfil(array $entrada): array
+{
     $nome = is_string($entrada['nome'] ?? null)
         ? trim($entrada['nome'])
         : '';
@@ -212,12 +204,6 @@ function cadastrar(
     if (!preg_match('/\A.{1,120}\z/u', $nome)) {
         responderCampoInvalido(
             'Informe um nome com até 120 caracteres.'
-        );
-    }
-
-    if (preg_match_all('/./us', $senha) < 6) {
-        responderCampoInvalido(
-            'A senha precisa ter pelo menos 6 caracteres.'
         );
     }
 
@@ -295,6 +281,25 @@ function cadastrar(
         2
     );
 
+    return [$nome, $idade, $altura, $peso, $imc, OBJETIVOS[$objetivo], NIVEIS[$nivel], $condicoesJson];
+}
+
+// Cadastro de novos usuários.
+function cadastrar(
+    PDO $banco,
+    array $entrada,
+    string $email,
+    string $senha
+): never {
+    if (preg_match_all('/./us', $senha) < 6) {
+        responderCampoInvalido(
+            'A senha precisa ter pelo menos 6 caracteres.'
+        );
+    }
+
+    [$nome, $idade, $altura, $peso, $imc, $objetivo, $nivel, $condicoesJson] =
+        validarPerfil($entrada);
+
     // Protege a senha com bcrypt.
     $hash = password_hash($senha, PASSWORD_BCRYPT);
 
@@ -344,8 +349,8 @@ function cadastrar(
             $id,
             $idade,
             $imc,
-            OBJETIVOS[$objetivo],
-            NIVEIS[$nivel],
+            $objetivo,
+            $nivel,
             $condicoesJson,
             $peso
         ]);
@@ -374,6 +379,63 @@ function cadastrar(
     responder(201, ['usuario' => $resultado]);
 }
 
+function atualizarPerfil(PDO $banco, array $entrada, int $id, string $emailAtual): never
+{
+    [$nome, $idade, $altura, $peso, $imc, $objetivo, $nivel, $condicoesJson] =
+        validarPerfil($entrada);
+    $email = is_string($entrada['novo_email'] ?? null)
+        ? strtolower(trim($entrada['novo_email']))
+        : '';
+    if (strlen($email) > 190 || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        responderCampoInvalido('Informe um novo e-mail válido.');
+    }
+
+    try {
+        if ($email !== $emailAtual) {
+            $banco->prepare('UPDATE usuarios SET email = ? WHERE id = ?')
+                ->execute([$email, $id]);
+        }
+        $banco->prepare('
+            INSERT INTO perfis_usuario
+                (usuario_id, nome_completo, altura_cm, peso_atual_kg)
+            VALUES (?, ?, ?, ?)
+            ON DUPLICATE KEY UPDATE nome_completo = ?, altura_cm = ?, peso_atual_kg = ?
+        ')->execute([$id, $nome, $altura, $peso, $nome, $altura, $peso]);
+
+        $avaliacao = $banco->prepare('
+            SELECT id FROM avaliacoes_iniciais WHERE usuario_id = ?
+            ORDER BY avaliado_em DESC, id DESC LIMIT 1 FOR UPDATE
+        ');
+        $avaliacao->execute([$id]);
+        $avaliacaoId = $avaliacao->fetchColumn();
+        if ($avaliacaoId === false) {
+            $banco->prepare('
+                INSERT INTO avaliacoes_iniciais
+                    (idade_anos, imc, objetivo, nivel_experiencia, condicoes_saude, usuario_id, peso_inicial_kg)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            ')->execute([$idade, $imc, $objetivo, $nivel, $condicoesJson, $id, $peso]);
+        } else {
+            $banco->prepare('
+                UPDATE avaliacoes_iniciais
+                SET idade_anos = ?, imc = ?, objetivo = ?, nivel_experiencia = ?, condicoes_saude = ?
+                WHERE id = ?
+            ')->execute([$idade, $imc, $objetivo, $nivel, $condicoesJson, $avaliacaoId]);
+        }
+
+        $conta = buscarConta($banco, $id);
+        $banco->commit();
+    } catch (Throwable $erro) {
+        if ($banco->inTransaction()) {
+            $banco->rollBack();
+        }
+        if ($erro instanceof PDOException && ($erro->errorInfo[1] ?? null) === 1062) {
+            responder(409, ['erro' => 'Este e-mail já está em uso.']);
+        }
+        throw $erro;
+    }
+    responder(200, ['usuario' => $conta]);
+}
+
 // A API aceita apenas POST.
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     header('Allow: POST');
@@ -383,7 +445,7 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
 // Identifica a ação solicitada.
 $acao = $_GET['acao'] ?? '';
 
-if (!in_array($acao, ['cadastro', 'login'], true)) {
+if (!in_array($acao, ['cadastro', 'login', 'atualizar_perfil'], true)) {
     responder(404, ['erro' => 'Ação não encontrada.']);
 }
 
@@ -457,12 +519,16 @@ try {
         cadastrar($banco, $entrada, $email, $senha);
     }
 
-    // Executa o login.
+    $editando = $acao === 'atualizar_perfil';
+    if ($editando) {
+        $banco->beginTransaction();
+    }
+    // Confirma as credenciais antes de ler ou editar o perfil.
     $consulta = $banco->prepare('
         SELECT id, senha_hash, ativo
         FROM usuarios
         WHERE email = ?
-    ');
+    ' . ($editando ? ' FOR UPDATE' : ''));
 
     $consulta->execute([$email]);
 
@@ -476,9 +542,16 @@ try {
             $usuario['senha_hash']
         )
     ) {
+        if ($editando) {
+            $banco->rollBack();
+        }
         responder(401, [
             'erro' => 'E-mail ou senha inválidos.'
         ]);
+    }
+
+    if ($editando) {
+        atualizarPerfil($banco, $entrada, (int) $usuario['id'], $email);
     }
 
     // Retorna os dados do usuário autenticado.

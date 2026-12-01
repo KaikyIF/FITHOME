@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../componentes/componentes_treino.dart';
+import '../dados/progresso_treino.dart';
 
 /// Exibe o tempo ativo e os exercícios concluídos na sessão.
 class TelaTreinoConcluido extends StatelessWidget {
@@ -8,6 +9,7 @@ class TelaTreinoConcluido extends StatelessWidget {
     super.key,
     required this.treino,
     required this.segundosAtivos,
+    this.caloriasEstimadas,
     required this.exerciciosConcluidos,
     required this.totalExercicios,
     required this.aoVoltarInicio,
@@ -15,6 +17,7 @@ class TelaTreinoConcluido extends StatelessWidget {
 
   final String treino;
   final int segundosAtivos;
+  final double? caloriasEstimadas;
   final int exerciciosConcluidos;
   final int totalExercicios;
   final VoidCallback aoVoltarInicio;
@@ -22,9 +25,6 @@ class TelaTreinoConcluido extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final completo = exerciciosConcluidos == totalExercicios;
-    final minutos = segundosAtivos ~/ 60;
-    final segundos = segundosAtivos % 60;
-    final tempo = minutos > 0 ? '$minutos min $segundos s' : '$segundos s';
 
     return ListView(
       children: [
@@ -55,7 +55,14 @@ class TelaTreinoConcluido extends StatelessWidget {
               ListTile(
                 leading: const Icon(Icons.timer_outlined),
                 title: const Text('Tempo ativo'),
-                trailing: Text(tempo),
+                trailing: Text(formatarTempoTreino(segundosAtivos)),
+              ),
+              ListTile(
+                leading: const Icon(Icons.local_fire_department_outlined),
+                title: const Text('Calorias estimadas'),
+                trailing: Text(caloriasEstimadas == null
+                    ? '—'
+                    : '${formatarCaloriasTreino(caloriasEstimadas)} kcal'),
               ),
             ],
           ),

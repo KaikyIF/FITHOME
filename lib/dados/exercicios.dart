@@ -19,15 +19,18 @@ typedef FichaExercicio = ({
   String nivel,
   String musculos,
   int segundos,
+  double met,
   List<String> instrucoes,
 });
 
+// MET de referência do Compendium of Physical Activities (adultos, 2024).
 const fichasExercicios = <String, FichaExercicio>{
   'Flexão de Braço': (
     categorias: {CategoriaExercicio.forca},
     descricao: 'Exercício fundamental para força da parte superior do corpo.',
     nivel: 'Intermediário',
     musculos: 'Peito, tríceps e ombros',
+    met: 3.8,
     segundos: 35,
     instrucoes: [
       'Apoie as mãos no chão, um pouco além da largura dos ombros.',
@@ -40,6 +43,7 @@ const fichasExercicios = <String, FichaExercicio>{
     descricao: 'Exercício para fortalecer os membros inferiores.',
     nivel: 'Iniciante',
     musculos: 'Pernas e glúteos',
+    met: 3.0,
     segundos: 35,
     instrucoes: [
       'Posicione os pés na largura dos ombros.',
@@ -52,6 +56,7 @@ const fichasExercicios = <String, FichaExercicio>{
     descricao: 'Movimento de corpo inteiro para trabalhar o condicionamento.',
     nivel: 'Avançado',
     musculos: 'Corpo todo',
+    met: 7.5,
     segundos: 25,
     instrucoes: [
       'Agache e apoie as mãos no chão.',
@@ -65,6 +70,7 @@ const fichasExercicios = <String, FichaExercicio>{
         'Exercício isométrico para fortalecer a região central do corpo.',
     nivel: 'Intermediário',
     musculos: 'Abdômen e ombros',
+    met: 2.8,
     segundos: 25,
     instrucoes: [
       'Apoie os antebraços com os cotovelos sob os ombros.',
@@ -77,6 +83,7 @@ const fichasExercicios = <String, FichaExercicio>{
     descricao: 'Movimento controlado para fortalecer o abdômen.',
     nivel: 'Iniciante',
     musculos: 'Abdômen',
+    met: 2.8,
     segundos: 30,
     instrucoes: [
       'Deite de costas com joelhos dobrados e pés no chão.',
@@ -89,6 +96,7 @@ const fichasExercicios = <String, FichaExercicio>{
     descricao: 'Movimento aeróbico que combina saltos com elevação dos braços.',
     nivel: 'Iniciante',
     musculos: 'Pernas e ombros',
+    met: 7.5,
     segundos: 30,
     instrucoes: [
       'Comece em pé, com pés juntos e braços ao lado do corpo.',
@@ -102,6 +110,7 @@ const fichasExercicios = <String, FichaExercicio>{
         'Alongamento para trabalhar a mobilidade da parte de trás da coxa.',
     nivel: 'Iniciante',
     musculos: 'Posteriores da coxa',
+    met: 2.3,
     segundos: 40,
     instrucoes: [
       'Sente-se e estenda uma perna, deixando a outra dobrada.',

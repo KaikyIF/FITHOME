@@ -1,66 +1,82 @@
 import 'package:flutter/material.dart';
 import '../componentes/componentes_treino.dart';
+import '../dados/progresso_treino.dart';
 
-/// Mostra os dados e as preferências da sessão.
 class TelaPerfil extends StatelessWidget {
-  const TelaPerfil(
-      {super.key,
-      required this.nome,
-      required this.nivel,
-      required this.objetivo,
-      required this.concluidos,
-      required this.notificacoes,
-      required this.aoEditarObjetivo,
-      required this.aoEditarNivel,
-      required this.aoAlterarNotificacoes,
-      required this.aoSair});
+  const TelaPerfil({
+    super.key,
+    required this.nome,
+    required this.email,
+    required this.idade,
+    required this.peso,
+    required this.altura,
+    required this.imc,
+    required this.saude,
+    required this.nivel,
+    required this.objetivo,
+    required this.progresso,
+    required this.notificacoes,
+    required this.aoEditar,
+    required this.aoAlterarNotificacoes,
+    required this.aoSair,
+  });
 
-  final String nome;
-  final String nivel;
-  final String objetivo;
-  final int concluidos;
+  final String nome, email, idade, peso, altura, imc, nivel, objetivo;
+  final Set<String> saude;
+  final ProgressoTreino progresso;
   final bool notificacoes;
-  final VoidCallback aoEditarObjetivo;
-  final VoidCallback aoEditarNivel;
+  final VoidCallback aoEditar, aoSair;
   final ValueChanged<bool> aoAlterarNotificacoes;
-  final VoidCallback aoSair;
 
   @override
-  Widget build(BuildContext contexto) => ListView(
+  Widget build(BuildContext context) => ListView(
         children: [
-          cabecalho('Meu Perfil', 'Suas informações e preferências.'),
+          cabecalho('Meu perfil', 'Suas informações pessoais e físicas.'),
           const CircleAvatar(
-            radius: 40,
+            radius: 36,
             backgroundColor: roxo,
-            child: Icon(Icons.person, size: 45, color: Colors.white),
+            foregroundColor: Colors.white,
+            child: Icon(Icons.person_outline, size: 38),
           ),
-          Center(
-            child: Text(
-              nome,
-              style: const TextStyle(fontSize: 23, fontWeight: FontWeight.bold),
+          const SizedBox(height: 12),
+          Text(nome,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleLarge),
+          Text(email, textAlign: TextAlign.center),
+          const SizedBox(height: 16),
+          OutlinedButton.icon(
+            onPressed: aoEditar,
+            icon: const Icon(Icons.edit_outlined),
+            label: const Text('Editar perfil'),
+          ),
+          const SizedBox(height: 12),
+          Card(
+            child: Column(
+              children: [
+                _dado('Idade', idade, ' anos'),
+                _dado('Altura', altura.replaceAll('.', ','), ' cm'),
+                _dado('Peso', peso.replaceAll('.', ','), ' kg'),
+                _dado('IMC', imc.replaceAll('.', ',')),
+                _dado('Condições de saúde', saude.join(', ')),
+              ],
             ),
           ),
-          const SizedBox(height: 24),
-          cartaoOpcao(
-            'Objetivo',
-            objetivo,
-            false,
-            aoEditarObjetivo,
-            Icons.flag,
-          ),
-          cartaoOpcao(
-            'Nível',
-            nivel,
-            false,
-            aoEditarNivel,
-            Icons.trending_up,
-          ),
-          cartaoOpcao(
-            'Treinos concluídos',
-            '$concluidos',
-            false,
-            () {},
-            Icons.emoji_events,
+          const SizedBox(height: 12),
+          Card(
+            child: Column(
+              children: [
+                _dado('Objetivo selecionado', objetivo),
+                _dado('Nível de experiência', nivel),
+                _dado('Treinos concluídos', '${progresso.concluidos}'),
+                _dado('Tempo ativo registrado',
+                    formatarTempoTreino(progresso.segundos)),
+                _dado(
+                    'Calorias estimadas',
+                    progresso.calorias == null
+                        ? ''
+                        : '${formatarCaloriasTreino(progresso.calorias)} kcal'),
+              ],
+            ),
           ),
           SwitchListTile(
             title: const Text('Notificações'),
@@ -70,4 +86,8 @@ class TelaPerfil extends StatelessWidget {
           botaoPrincipal('Sair', aoSair),
         ],
       );
+
+  Widget _dado(String titulo, String valor, [String unidade = '']) => ListTile(
+      title: Text(titulo),
+      subtitle: Text(valor.isEmpty ? 'Não informado' : '$valor$unidade'));
 }
