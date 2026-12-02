@@ -16,7 +16,9 @@ class TelaPerfil extends StatelessWidget {
     required this.objetivo,
     required this.progresso,
     required this.notificacoes,
+    required this.mostrarNotificacoes,
     required this.aoEditar,
+    required this.aoMudarSenha,
     required this.aoAlterarNotificacoes,
     required this.aoSair,
   });
@@ -24,9 +26,9 @@ class TelaPerfil extends StatelessWidget {
   final String nome, email, idade, peso, altura, imc, nivel, objetivo;
   final Set<String> saude;
   final ProgressoTreino progresso;
-  final bool notificacoes;
-  final VoidCallback aoEditar, aoSair;
-  final ValueChanged<bool> aoAlterarNotificacoes;
+  final bool notificacoes, mostrarNotificacoes;
+  final VoidCallback aoEditar, aoMudarSenha, aoSair;
+  final ValueChanged<bool>? aoAlterarNotificacoes;
 
   @override
   Widget build(BuildContext context) => ListView(
@@ -78,11 +80,18 @@ class TelaPerfil extends StatelessWidget {
               ],
             ),
           ),
-          SwitchListTile(
-            title: const Text('Notificações'),
-            value: notificacoes,
-            onChanged: aoAlterarNotificacoes,
+          OutlinedButton.icon(
+            onPressed: aoMudarSenha,
+            icon: const Icon(Icons.lock_outline),
+            label: const Text('Mudar senha'),
           ),
+          if (mostrarNotificacoes)
+            SwitchListTile(
+              title: const Text('Lembrete de treino'),
+              subtitle: const Text('Após as 19h, se você ainda não treinou.'),
+              value: notificacoes,
+              onChanged: aoAlterarNotificacoes,
+            ),
           botaoPrincipal('Sair', aoSair),
         ],
       );

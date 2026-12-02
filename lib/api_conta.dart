@@ -62,6 +62,11 @@ Future<Map<String, dynamic>> requisitarConta(
             : 'A API não conseguiu concluir a solicitação.',
       );
     }
+    if ((acao == 'solicitar_recuperacao' || acao == 'redefinir_senha') &&
+        corpo is Map<String, dynamic> &&
+        corpo['ok'] == true) {
+      return corpo;
+    }
     if (corpo is! Map<String, dynamic> ||
         corpo['usuario'] is! Map<String, dynamic>) {
       throw const FormatException();

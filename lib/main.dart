@@ -1,9 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api_conta.dart';
+import 'lembretes_treino.dart';
 import 'dados/exercicios.dart';
 import 'dados/progresso_treino.dart';
 
@@ -16,9 +19,10 @@ import 'telas/tela_inicio.dart';
 import 'telas/tela_nivel.dart';
 import 'telas/tela_login.dart';
 import 'telas/tela_medidas.dart';
+import 'telas/tela_mudar_senha.dart';
 import 'telas/tela_dados_pessoais.dart';
 import 'telas/tela_perfil.dart';
-import 'telas/tela_progresso.dart';
+import 'telas/tela_recuperar_senha.dart';
 import 'telas/tela_cadastro.dart';
 import 'telas/tela_treino_concluido.dart';
 import 'telas/tela_treino.dart';
@@ -82,7 +86,38 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
   String nivel = 'Iniciante',
       objetivo = 'Perder Peso',
       selecionado = 'Força em Casa';
-  bool notificacoes = true;
+  final _lembretes = LembretesTreino();
+  bool get _suportaLembretes =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+  bool notificacoes = false;
+  bool _configurandoLembrete = false;
+
+  Future<bool> _usarLembretes(Future<bool> Function() operacao) async {
+    if (!_suportaLembretes) return false;
+    try {
+      return await operacao();
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  Future<void> _alterarLembrete(bool ativar) async {
+    final id = idUsuario;
+    if (id == null || _configurandoLembrete) return;
+    setState(() => _configurandoLembrete = true);
+    final ativo = await _usarLembretes(() => _lembretes.configurar(id, ativar));
+    if (!mounted || idUsuario != id) return;
+    setState(() {
+      notificacoes = ativo;
+      _configurandoLembrete = false;
+    });
+    if (ativar && !ativo) {
+      _mostrarMensagem('Permita as notificações nas configurações do Android.');
+    }
+  }
+
   Timer? cronometro;
   final _tempoExercicio = Stopwatch();
   List<String> _exerciciosTreino = [];
@@ -132,6 +167,10 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
 
   // Limpa os dados da sessão antes de voltar ao login.
   void sair() {
+    unawaited(_usarLembretes(() async {
+      await _lembretes.sair();
+      return true;
+    }));
     _pararCronometro();
     setState(() {
       idUsuario = null;
@@ -142,7 +181,8 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
       selecionado = 'Força em Casa';
       _progresso = progressoVazio;
       _imc = '';
-      notificacoes = true;
+      notificacoes = false;
+      _configurandoLembrete = false;
       marcados.clear();
       _selecionadosTreino.clear();
       _exerciciosTreino = [];
@@ -319,10 +359,14 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
           progressoConta = progressoVazio;
         }
       }
+      final lembreteAtivo = editando
+          ? notificacoes
+          : await _usarLembretes(() => _lembretes.ativarConta(id));
       // Uma resposta pode chegar depois que o widget já saiu da tela.
       if (!mounted) return;
       setState(() {
         idUsuario = id;
+        notificacoes = lembreteAtivo;
         nome.text = nomeConta;
         email.text = emailConta;
         idade.text = idadeConta?.toString() ?? '';
@@ -439,9 +483,7 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
             aoAlternarSenha: _alternarVisibilidadeSenha,
             enviar: () => _enviarCredenciais(cadastrando: false),
             aoCadastrar: () => _irPara(1),
-            aoEsquecerSenha: () => _mostrarMensagem(
-              'A recuperação de senha ainda não está disponível no acesso local.',
-            ),
+            aoEsquecerSenha: _abrirRecuperarSenha,
           ),
         1 => TelaCadastro(
             email: email,
@@ -472,6 +514,7 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
             peso: peso,
             altura: altura,
             medidas: medidas,
+            idade: int.tryParse(idade.text.trim()),
             aoVoltar: () => _irPara(3),
             aoContinuar: () => _irPara(5),
           ),
@@ -504,6 +547,35 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
   void _alternarVisibilidadeSenha() =>
       setState(() => mostrarSenha = !mostrarSenha);
 
+  Future<void> _abrirRecuperarSenha() async {
+    final recuperada = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => TelaRecuperarSenha(
+          emailInicial: email.text.trim(),
+          requisicao: widget.requisicaoConta,
+        ),
+      ),
+    );
+    if (!mounted || recuperada == null) return;
+    email.text = recuperada;
+    password.clear();
+    _mostrarMensagem('Senha redefinida. Entre com sua nova senha.');
+  }
+
+  Future<void> _abrirMudarSenha() async {
+    final alterada = await Navigator.of(context).push<bool>(
+      MaterialPageRoute(
+        builder: (_) => TelaMudarSenha(
+          email: email.text,
+          requisicao: widget.requisicaoConta,
+        ),
+      ),
+    );
+    if (mounted && alterada == true) {
+      _mostrarMensagem('Senha alterada com sucesso.');
+    }
+  }
+
   // Escolhe a aba exibida pela barra de navegação.
   Widget _telaAba() => switch (aba) {
         0 => TelaInicio(
@@ -532,7 +604,6 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
               });
             },
           ),
-        2 => TelaProgresso(objetivo: objetivo, progresso: _progresso),
         _ => TelaPerfil(
             nome: nome.text,
             email: email.text,
@@ -545,9 +616,11 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
             objetivo: objetivo,
             progresso: _progresso,
             notificacoes: notificacoes,
+            mostrarNotificacoes: _suportaLembretes,
             aoEditar: () => _irPara(12),
-            aoAlterarNotificacoes: (valor) =>
-                setState(() => notificacoes = valor),
+            aoMudarSenha: _abrirMudarSenha,
+            aoAlterarNotificacoes:
+                _configurandoLembrete ? null : _alterarLembrete,
             aoSair: sair,
           ),
       };
@@ -650,6 +723,13 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
       );
       pagina = 10;
     });
+    final id = idUsuario;
+    if (completo && id != null) {
+      unawaited(_usarLembretes(() async {
+        await _lembretes.registrarTreino(id);
+        return true;
+      }));
+    }
     if (completo || _segundosResumo > 0) _salvarProgresso();
   }
 
@@ -748,10 +828,6 @@ class _EstadoAplicativoFitHome extends State<AplicativoFitHome> {
                   NavigationDestination(
                     icon: Icon(Icons.fitness_center),
                     label: 'Exercícios',
-                  ),
-                  NavigationDestination(
-                    icon: Icon(Icons.bar_chart),
-                    label: 'Progresso',
                   ),
                   NavigationDestination(
                     icon: Icon(Icons.person_outline),

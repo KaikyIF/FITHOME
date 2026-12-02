@@ -8,14 +8,34 @@ class TelaMedidas extends StatelessWidget {
       required this.peso,
       required this.altura,
       required this.medidas,
+      required this.idade,
       required this.aoVoltar,
       required this.aoContinuar});
 
   final TextEditingController peso;
   final TextEditingController altura;
   final Listenable medidas;
+  final int? idade;
   final VoidCallback aoVoltar;
   final VoidCallback aoContinuar;
+
+  String _classificarImc(double imc) {
+    final anos = idade;
+    if (anos == null || anos < 18) {
+      return 'A faixa de referência depende da idade.';
+    }
+    if (anos >= 60) {
+      if (imc < 22) return 'Abaixo do peso';
+      if (imc <= 27) return 'Faixa adequada';
+      return 'Acima da faixa adequada';
+    }
+    if (imc < 18.5) return 'Abaixo do peso';
+    if (imc < 25) return 'Faixa adequada';
+    if (imc < 30) return 'Sobrepeso';
+    if (imc < 35) return 'Obesidade grau I';
+    if (imc < 40) return 'Obesidade grau II';
+    return 'Obesidade grau III';
+  }
 
   @override
   Widget build(BuildContext contexto) => estruturaAvaliacao(
@@ -76,6 +96,14 @@ class TelaMedidas extends StatelessWidget {
                           fontSize: 27,
                         ),
                       ),
+                      if (imc != null && imc.isFinite && imc > 0)
+                        Text(
+                          _classificarImc(imc),
+                          style: const TextStyle(
+                            color: Color(0xFF7127A2),
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
                     ],
                   ),
                 ),

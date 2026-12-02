@@ -13,15 +13,21 @@ services:
       - dados_mysql:/var/lib/mysql
       - ./sql/01_fithome_mysql.sql:/docker-entrypoint-initdb.d/01_fithome_mysql.sql:ro
       - ./sql/02_cadastro.sql:/docker-entrypoint-initdb.d/02_cadastro.sql:ro
+      - ./sql/03_recuperacao_senha.sql:/docker-entrypoint-initdb.d/03_recuperacao_senha.sql:ro
     healthcheck:
       test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "--silent"]
       interval: 3s
       timeout: 4s
       retries: 40
+  mailpit:
+    image: axllent/mailpit:v1.27.4
+    ports:
+      - '127.0.0.1:8025:8025'
   # A API aguarda o banco e publica apenas a porta HTTP.
   api:
     build: ./api
     environment:
+      FITHOME_RECUPERACAO_REMETENTE: recuperacao@fithome.test
       DB_HOST: db
       DB_NAME: fithome
       DB_USER: fithome_app
@@ -29,7 +35,11 @@ services:
       DB_PASSWORD: ${FITHOME_DB_PASSWORD:-fithome_dev_password}
     ports:
       - "${FITHOME_BIND:-127.0.0.1}:${FITHOME_PORT:-8088}:80"
+    volumes:
+      - ./api/mailpit.ini:/usr/local/etc/php/conf.d/fithome-mailpit.ini:ro
     depends_on:
+      mailpit:
+        condition: service_started
       db:
         condition: service_healthy
 volumes:

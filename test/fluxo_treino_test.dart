@@ -4,6 +4,7 @@ import 'package:fithome/main.dart';
 import 'package:fithome/telas/tela_cronometro.dart';
 import 'package:fithome/telas/tela_treino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -46,7 +47,84 @@ Future<void> tocar(WidgetTester tester, Finder alvo) async {
   await tester.pumpAndSettle();
 }
 
+const canalLembretes =
+    MethodChannel('dexterous.com/flutter/local_notifications');
+
 void main() {
+  final chamadasLembrete = <MethodCall>[];
+  setUp(() {
+    chamadasLembrete.clear();
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(canalLembretes, (chamada) async {
+      chamadasLembrete.add(chamada);
+      return switch (chamada.method) {
+        'initialize' ||
+        'requestNotificationsPermission' ||
+        'areNotificationsEnabled' =>
+          true,
+        _ => null,
+      };
+    });
+  });
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(canalLembretes, null);
+  });
+
+  testWidgets('ativa o lembrete de treino no perfil', (tester) async {
+    await entrar(tester);
+    await tocar(tester, find.text('Perfil'));
+    final lembrete = find.widgetWithText(SwitchListTile, 'Lembrete de treino');
+    await tester.scrollUntilVisible(lembrete, 300);
+    await tocar(tester, lembrete);
+    expect(tester.widget<SwitchListTile>(lembrete).value, isTrue);
+    expect(
+        chamadasLembrete
+            .any((c) => c.method == 'requestNotificationsPermission'),
+        isTrue);
+    final agendamentos =
+        chamadasLembrete.where((c) => c.method == 'zonedSchedule');
+    expect(agendamentos.length, inInclusiveRange(29, 30));
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getBool('lembrete_ativo_7'), isTrue);
+  });
+
+  testWidgets('recupera a senha pelo login e retorna com o e-mail preenchido',
+      (tester) async {
+    tester.view.physicalSize = const Size(430, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final chamadas = <String, Map<String, Object?>>{};
+    await tester.pumpWidget(FitHome(requisicaoConta: (acao, dados) async {
+      chamadas[acao] = dados;
+      return {'ok': true};
+    }));
+    await tester.enterText(
+        find.byType(EditableText).first, 'teste@example.com');
+    await tocar(tester, find.text('Esqueceu a senha?'));
+    await tocar(tester, find.text('Enviar código'));
+    expect(chamadas['solicitar_recuperacao'], {'email': 'teste@example.com'});
+    Finder campo(String rotulo) => find.byWidgetPredicate((widget) =>
+        widget is TextField && widget.decoration?.labelText == rotulo);
+    const codigo = '0123456789abcdef0123456789abcdef';
+    await tester.enterText(campo('Código de recuperação'), codigo);
+    await tester.enterText(campo('Nova senha'), 'novaSenha');
+    await tester.enterText(campo('Confirmar nova senha'), 'diferente');
+    await tocar(tester, find.text('Redefinir senha'));
+    expect(chamadas.containsKey('redefinir_senha'), isFalse);
+    await tester.enterText(campo('Confirmar nova senha'), 'novaSenha');
+    await tocar(tester, find.text('Redefinir senha'));
+    expect(chamadas['redefinir_senha'], {
+      'email': 'teste@example.com',
+      'codigo': codigo,
+      'nova_senha': 'novaSenha',
+    });
+    expect(find.text('Senha redefinida. Entre com sua nova senha.'),
+        findsOneWidget);
+    expect(find.text('teste@example.com'), findsOneWidget);
+  });
+
   testWidgets('cards abrem seus exercícios e voltam ao início', (tester) async {
     await entrar(tester);
     const primeiros = {
@@ -117,6 +195,7 @@ void main() {
     expect(find.text('Treino concluído!'), findsOneWidget);
     expect(find.text('2 de 2'), findsOneWidget);
     expect(lerProgresso(prefs.getString('progresso_7'), 0).concluidos, 1);
+    expect(prefs.getInt('lembrete_treino_7'), isNotNull);
     await tocar(tester, find.text('Voltar ao início'));
     expect(find.text('Categorias'), findsOneWidget);
   });
@@ -170,11 +249,12 @@ void main() {
     final prefs = await SharedPreferences.getInstance();
     final progresso = lerProgresso(prefs.getString('progresso_7'), 0);
     expect(progresso.concluidos, 3);
+    expect(prefs.getInt('lembrete_treino_7'), isNull);
     expect(progresso.segundos, greaterThanOrEqualTo(1));
     expect(progresso.calorias, greaterThan(0));
     await tocar(tester, find.text('Voltar ao início'));
-    await tocar(tester, find.text('Progresso'));
-    expect(find.text('Perder Peso'), findsOneWidget);
-    expect(find.text('Calorias estimadas'), findsOneWidget);
+    expect(find.text('Progresso'), findsNothing);
+    expect(find.text('kcal estimadas'), findsOneWidget);
+    expect(find.text('tempo ativo'), findsOneWidget);
   });
 }

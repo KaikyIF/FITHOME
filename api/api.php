@@ -436,6 +436,96 @@ function atualizarPerfil(PDO $banco, array $entrada, int $id, string $emailAtual
     responder(200, ['usuario' => $conta]);
 }
 
+function solicitarRecuperacao(PDO $banco, string $email): never
+{
+    $remetente = getenv('FITHOME_RECUPERACAO_REMETENTE') ?: '';
+    if (!filter_var($remetente, FILTER_VALIDATE_EMAIL)) {
+        responder(503, ['erro' => 'O envio de e-mails está indisponível.']);
+    }
+
+    $banco->beginTransaction();
+    $consulta = $banco->prepare('
+        SELECT id, senha_hash, email FROM usuarios
+        WHERE email = ? AND ativo = 1 FOR UPDATE
+    ');
+    $consulta->execute([$email]);
+    $conta = $consulta->fetch();
+
+    if ($conta) {
+        $intervalo = $banco->prepare('
+            SELECT 1 FROM recuperacoes_senha
+            WHERE usuario_id = ? AND solicitado_em > UTC_TIMESTAMP() - INTERVAL 1 MINUTE
+        ');
+        $intervalo->execute([$conta['id']]);
+
+        if (!$intervalo->fetchColumn()) {
+            $codigo = bin2hex(random_bytes(16));
+            $hash = hash_hmac('sha256', $codigo, $conta['senha_hash']);
+            $banco->prepare('
+                INSERT INTO recuperacoes_senha (usuario_id, codigo_hash, solicitado_em)
+                VALUES (?, ?, UTC_TIMESTAMP())
+                ON DUPLICATE KEY UPDATE codigo_hash = ?, solicitado_em = UTC_TIMESTAMP()
+            ')->execute([$conta['id'], $hash, $hash]);
+        }
+    }
+
+    $banco->commit();
+
+    if (isset($codigo) && !mail(
+        $conta['email'],
+        'FitHome - Recuperacao de senha',
+        "Seu código de recuperação é:\n\n$codigo\n\nO código expira em 15 minutos.",
+        ['From' => $remetente, 'Content-Type' => 'text/plain; charset=UTF-8']
+    )) {
+        error_log('FitHome API: falha no envio do e-mail de recuperação.');
+    }
+
+    responder(200, ['ok' => true]);
+}
+
+function redefinirSenha(PDO $banco, array $entrada, string $email): never
+{
+    $codigo = $entrada['codigo'] ?? null;
+    $senha = $entrada['nova_senha'] ?? null;
+    if (!is_string($codigo) || !preg_match('/\A[0-9a-f]{32}\z/i', $codigo)) {
+        responderCampoInvalido('Informe o código recebido por e-mail.');
+    }
+    if (!is_string($senha) || strlen($senha) > 72 || str_contains($senha, "\0") ||
+        preg_match_all('/./us', $senha) < 6) {
+        responderCampoInvalido('Use pelo menos 6 caracteres e até 72 bytes.');
+    }
+
+    $banco->beginTransaction();
+    $consulta = $banco->prepare('
+        SELECT id, senha_hash FROM usuarios WHERE email = ? AND ativo = 1 FOR UPDATE
+    ');
+    $consulta->execute([$email]);
+    $conta = $consulta->fetch();
+
+    if ($conta) {
+        $codigoGuardado = $banco->prepare('
+            SELECT codigo_hash FROM recuperacoes_senha
+            WHERE usuario_id = ? AND solicitado_em > UTC_TIMESTAMP() - INTERVAL 15 MINUTE
+        ');
+        $codigoGuardado->execute([$conta['id']]);
+        $hash = $codigoGuardado->fetchColumn();
+        if (is_string($hash) && hash_equals(
+            $hash,
+            hash_hmac('sha256', strtolower($codigo), $conta['senha_hash'])
+        )) {
+            $banco->prepare("UPDATE usuarios SET senha_hash = ?, algoritmo_senha = 'bcrypt' WHERE id = ?")
+                ->execute([password_hash($senha, PASSWORD_BCRYPT), $conta['id']]);
+            $banco->prepare('DELETE FROM recuperacoes_senha WHERE usuario_id = ?')
+                ->execute([$conta['id']]);
+            $banco->commit();
+            responder(200, ['ok' => true]);
+        }
+    }
+
+    $banco->rollBack();
+    responderCampoInvalido('Código inválido ou expirado.');
+}
+
 // A API aceita apenas POST.
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
     header('Allow: POST');
@@ -445,7 +535,8 @@ if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') {
 // Identifica a ação solicitada.
 $acao = $_GET['acao'] ?? '';
 
-if (!in_array($acao, ['cadastro', 'login', 'atualizar_perfil'], true)) {
+if (!in_array($acao, ['cadastro', 'login', 'atualizar_perfil', 'alterar_senha',
+    'solicitar_recuperacao', 'redefinir_senha'], true)) {
     responder(404, ['erro' => 'Ação não encontrada.']);
 }
 
@@ -500,6 +591,14 @@ try {
         );
     }
 
+    if ($acao === 'solicitar_recuperacao') {
+        solicitarRecuperacao(conectarBanco(), $email);
+    }
+
+    if ($acao === 'redefinir_senha') {
+        redefinirSenha(conectarBanco(), $entrada, $email);
+    }
+
     if (
         !is_string($senha) ||
         $senha === '' ||
@@ -511,6 +610,17 @@ try {
         );
     }
 
+    $novaSenha = $entrada['nova_senha'] ?? null;
+    if ($acao === 'alterar_senha' && (
+        !is_string($novaSenha) ||
+        strlen($novaSenha) > 72 ||
+        str_contains($novaSenha, "\0") ||
+        preg_match_all('/./us', $novaSenha) < 6 ||
+        $novaSenha === $senha
+    )) {
+        responderCampoInvalido('Informe uma senha diferente da atual, com pelo menos 6 caracteres e até 72 bytes.');
+    }
+
     // Conecta ao MySQL.
     $banco = conectarBanco();
 
@@ -519,7 +629,7 @@ try {
         cadastrar($banco, $entrada, $email, $senha);
     }
 
-    $editando = $acao === 'atualizar_perfil';
+    $editando = $acao !== 'login';
     if ($editando) {
         $banco->beginTransaction();
     }
@@ -550,6 +660,16 @@ try {
         ]);
     }
 
+    if ($acao === 'alterar_senha') {
+        $id = (int) $usuario['id'];
+        $conta = buscarConta($banco, $id);
+        $banco->prepare('
+            UPDATE usuarios SET senha_hash = ?, algoritmo_senha = ? WHERE id = ?
+        ')->execute([password_hash($novaSenha, PASSWORD_BCRYPT), 'bcrypt', $id]);
+        $banco->commit();
+        responder(200, ['usuario' => $conta]);
+    }
+
     if ($editando) {
         atualizarPerfil($banco, $entrada, (int) $usuario['id'], $email);
     }
@@ -563,6 +683,9 @@ try {
     ]);
 
 } catch (Throwable $erro) {
+    if (isset($banco) && $banco->inTransaction()) {
+        $banco->rollBack();
+    }
     error_log(
         'FitHome API: ' .
         get_class($erro) .
