@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../componentes/componentes_treino.dart';
+import '../componentes/ilustracao_exercicio.dart';
 import '../dados/exercicios.dart';
 
 /// Apresenta a ficha e os passos do exercício escolhido.
@@ -37,6 +38,8 @@ class TelaDetalheExercicio extends StatelessWidget {
                       Chip(label: Text(categoria.rotulo)),
                   ],
                 ),
+                const SizedBox(height: 8),
+                IlustracaoExercicio(nome: selecionado, ficha: ficha),
                 const SizedBox(height: 8),
                 Text('Músculos trabalhados: ${ficha.musculos}'),
                 const SizedBox(height: 24),

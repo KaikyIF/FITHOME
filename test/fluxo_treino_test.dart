@@ -1,4 +1,5 @@
 import 'package:fithome/api_conta.dart';
+import 'package:fithome/dados/exercicios.dart';
 import 'package:fithome/dados/progresso_treino.dart';
 import 'package:fithome/main.dart';
 import 'package:fithome/telas/tela_cronometro.dart';
@@ -172,7 +173,10 @@ void main() {
     await entrar(tester);
     await tocar(tester, find.text('Cardio'));
     await tocar(tester, find.text('Iniciar treino'));
-    expect(find.text('Exercício 1 de 2'), findsOneWidget);
+    final totalCardio = fichasExercicios.values
+        .where((ficha) => ficha.categorias.contains(CategoriaExercicio.cardio))
+        .length;
+    expect(find.text('Exercício 1 de $totalCardio'), findsOneWidget);
     await tocar(tester, find.text('Pausar'));
     expect(
         tester.widget<TelaCronometro>(find.byType(TelaCronometro)).emExecucao,
@@ -183,17 +187,18 @@ void main() {
     await tocar(tester, find.text('Iniciar treino'));
     await tocar(tester, find.text('Encerrar treino agora'));
     expect(find.text('Treino encerrado'), findsOneWidget);
-    expect(find.text('0 de 2'), findsOneWidget);
+    expect(find.text('0 de $totalCardio'), findsOneWidget);
     final prefs = await SharedPreferences.getInstance();
     expect(prefs.getString('progresso_7'), isNull);
     await tocar(tester, find.byTooltip('Voltar'));
     await tocar(tester, find.text('Cardio'));
     await tocar(tester, find.text('Iniciar treino'));
-    await tocar(tester, find.text('Concluir exercício'));
-    expect(find.text('Exercício 2 de 2'), findsOneWidget);
-    await tocar(tester, find.text('Concluir exercício'));
+    for (var etapa = 1; etapa <= totalCardio; etapa++) {
+      expect(find.text('Exercício $etapa de $totalCardio'), findsOneWidget);
+      await tocar(tester, find.text('Concluir exercício'));
+    }
     expect(find.text('Treino concluído!'), findsOneWidget);
-    expect(find.text('2 de 2'), findsOneWidget);
+    expect(find.text('$totalCardio de $totalCardio'), findsOneWidget);
     expect(lerProgresso(prefs.getString('progresso_7'), 0).concluidos, 1);
     expect(prefs.getInt('lembrete_treino_7'), isNotNull);
     await tocar(tester, find.text('Voltar ao início'));

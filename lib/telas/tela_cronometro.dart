@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../componentes/componentes_treino.dart';
+import '../componentes/ilustracao_exercicio.dart';
 import '../dados/exercicios.dart';
 
 /// Mostra o exercício atual, a contagem regressiva e o avanço do treino.
@@ -101,6 +102,11 @@ class TelaCronometro extends StatelessWidget {
             onPressed: aoConcluir,
             child: const Text('Encerrar sem concluir o exercício'),
           ),
+        if (ficha != null) ...[
+          const SizedBox(height: 12),
+          IlustracaoExercicio(nome: exercicio, ficha: ficha),
+          Text('Músculos trabalhados: ${ficha.musculos}'),
+        ],
       ],
     );
   }
